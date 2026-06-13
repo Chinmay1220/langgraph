@@ -599,6 +599,44 @@ def test_direct_return_tool_message() -> None:
     assert tool_message.name == "add"
 
 
+def test_direct_return_content_blocks() -> None:
+    """Test handler that returns MCP-style content blocks directly."""
+
+    content = [{"type": "text", "text": "cached MCP content"}]
+
+    def direct_return_handler(
+        _request: ToolCallRequest,
+        _execute: Callable[[ToolCallRequest], ToolMessage | Command],
+    ) -> list[dict[str, str]]:
+        return content
+
+    tool_node = ToolNode([add], wrap_tool_call=direct_return_handler)
+
+    result = tool_node.invoke(
+        {
+            "messages": [
+                AIMessage(
+                    "adding",
+                    tool_calls=[
+                        {
+                            "name": "add",
+                            "args": {"a": 1, "b": 2},
+                            "id": "call_content_blocks",
+                        }
+                    ],
+                )
+            ]
+        },
+        config=_create_config_with_runtime(),
+    )
+
+    tool_message = result["messages"][-1]
+    assert isinstance(tool_message, ToolMessage)
+    assert tool_message.content == content
+    assert tool_message.tool_call_id == "call_content_blocks"
+    assert tool_message.name == "add"
+
+
 async def test_direct_return_tool_message_async() -> None:
     """Test async handler that returns ToolMessage directly without calling execute."""
 
@@ -637,6 +675,44 @@ async def test_direct_return_tool_message_async() -> None:
     assert isinstance(tool_message, ToolMessage)
     assert tool_message.content == "async_direct_return"
     assert tool_message.tool_call_id == "call_22"
+
+
+async def test_direct_return_content_blocks_async() -> None:
+    """Test async handler that returns MCP-style content blocks directly."""
+
+    content = [{"type": "text", "text": "async cached MCP content"}]
+
+    async def direct_return_handler(
+        _request: ToolCallRequest,
+        _execute: Callable[[ToolCallRequest], ToolMessage | Command],
+    ) -> list[dict[str, str]]:
+        return content
+
+    tool_node = ToolNode([add], awrap_tool_call=direct_return_handler)
+
+    result = await tool_node.ainvoke(
+        {
+            "messages": [
+                AIMessage(
+                    "adding",
+                    tool_calls=[
+                        {
+                            "name": "add",
+                            "args": {"a": 2, "b": 3},
+                            "id": "call_async_content_blocks",
+                        }
+                    ],
+                )
+            ]
+        },
+        config=_create_config_with_runtime(),
+    )
+
+    tool_message = result["messages"][-1]
+    assert isinstance(tool_message, ToolMessage)
+    assert tool_message.content == content
+    assert tool_message.tool_call_id == "call_async_content_blocks"
+    assert tool_message.name == "add"
 
 
 def test_conditional_direct_return() -> None:

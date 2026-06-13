@@ -336,6 +336,13 @@ def msg_content_output(output: Any) -> str | list[dict]:
         return str(output)
 
 
+def _is_tool_message_content_block_list(output: Any) -> bool:
+    return isinstance(output, list) and all(
+        isinstance(x, dict) and x.get("type") in TOOL_MESSAGE_BLOCK_TYPES
+        for x in output
+    )
+
+
 class ToolInvocationError(ToolException):
     """An error occurred while invoking a tool due to invalid arguments.
 
@@ -1052,7 +1059,10 @@ class ToolNode(RunnableCallable):
 
         # Call wrapper with request and execute callable
         try:
-            return self._wrap_tool_call(tool_request, execute)
+            response = self._wrap_tool_call(tool_request, execute)
+            if response and _is_tool_message_content_block_list(response):
+                return self._normalize_tool_response(response, call, input_type)
+            return response
         except Exception as e:
             # Wrapper threw an exception
             if not self._handle_tool_errors:
@@ -1204,10 +1214,16 @@ class ToolNode(RunnableCallable):
         # Call wrapper with request and execute callable
         try:
             if self._awrap_tool_call is not None:
-                return await self._awrap_tool_call(tool_request, execute)
+                response = await self._awrap_tool_call(tool_request, execute)
+                if response and _is_tool_message_content_block_list(response):
+                    return self._normalize_tool_response(response, call, input_type)
+                return response
             # None check was performed above already
             self._wrap_tool_call = cast("ToolCallWrapper", self._wrap_tool_call)
-            return self._wrap_tool_call(tool_request, _sync_execute)
+            response = self._wrap_tool_call(tool_request, _sync_execute)
+            if response and _is_tool_message_content_block_list(response):
+                return self._normalize_tool_response(response, call, input_type)
+            return response
         except Exception as e:
             # Wrapper threw an exception
             if not self._handle_tool_errors:
@@ -1444,6 +1460,12 @@ class ToolNode(RunnableCallable):
         if isinstance(response, list):
             if all(isinstance(r, (Command, ToolMessage)) for r in response):
                 return self._validate_tool_command_list(response, tool_call, input_type)
+            if _is_tool_message_content_block_list(response):
+                return ToolMessage(
+                    content=cast("str | list", msg_content_output(response)),
+                    name=tool_call["name"],
+                    tool_call_id=tool_call["id"],
+                )
             msg = (
                 f"Tool {tool_call['name']} returned a list with invalid element "
                 "types: expected all Command or ToolMessage"
